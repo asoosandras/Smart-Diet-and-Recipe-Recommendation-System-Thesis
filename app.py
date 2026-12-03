@@ -62,6 +62,9 @@ with st.sidebar:
     max_cal = st.slider("Max kcal per serving", 150, 1200, 600, 50, disabled=not use_cal)
     vegetarian = st.checkbox("Vegetarian")
     high_protein = st.checkbox(f"High-protein (at least {HIGH_PROTEIN_G} g per serving)")
+    tags = st.multiselect("Recipe tags (all must match)", rs.all_tags, placeholder="Type to search",
+                          help="Tags set by the recipe authors. They are incomplete, so a tag filter "
+                               "also hides suitable recipes that were not tagged.")
 
     st.subheader("Matching")
     staples = st.toggle("Assume staples: " + ", ".join(rs.staple_items), value=True)
@@ -94,7 +97,8 @@ if not pantry:
 st.markdown(f"**Selected ({len(pantry)}):** " + ", ".join(pantry))
 
 # ------------------------------------------------------------------ 2. overview: exact vs substitutions
-diet = dict(max_calories=max_cal if use_cal else None, vegetarian=vegetarian, high_protein=high_protein)
+diet = dict(max_calories=max_cal if use_cal else None, vegetarian=vegetarian, high_protein=high_protein,
+            tags=tags)
 c = rs.cookable(pantry, assume_staples=staples, **diet)
 n_diet, n_exact, n_subs = int(c["diet"].sum()), int(c["exact"].sum()), int(c["with_subs"].sum())
 
@@ -161,7 +165,8 @@ for _, r in top.iterrows():
         if r["missing"]:
             st.markdown("**To buy:** " + ", ".join(r["missing"]))
         d = details.loc[r["id"]]
-        with st.expander("Ingredients and steps"):
+        with st.expander("Ingredients, steps and tags"):
+            st.caption("Tags: " + ", ".join(t for t in d["tags"] if t))
             a, b = st.columns([1, 2])
             a.markdown("\n".join(f"- {i}" for i in d["ingredients"]))
             b.markdown("\n".join(f"{k + 1}. {s}" for k, s in enumerate(d["steps"])))

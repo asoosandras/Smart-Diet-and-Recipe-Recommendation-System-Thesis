@@ -5,6 +5,7 @@ Used by recommender.ipynb (evaluation) and app.py (Streamlit prototype). The dat
 produced by recommender.ipynb into the folder app_data/.
 
     Stage 1  diet filters (hard constraints)   calorie limit, vegetarian, high-protein
+                                               (+ optional recipe tags, for illustration only)
     Stage 2  pantry matching                   which recipe ingredients does the user have?
              + substitution network            a missing ingredient counts as covered if the user has a
                                                substitute that at least 5 reviewers used (Chapter 3.3)
@@ -61,6 +62,12 @@ class Recommender:
                                      ascending=[False, False, True, True], kind="mergesort")
         self.subs_by_a = {a: g for a, g in self.subs.groupby("a_id")}
 
+        # recipe tags (set by the recipe authors, incomplete): only for the optional tag filter of the app
+        tag_lens = self.recipes["tags"].str.len().to_numpy()
+        self.tag_recipe = np.repeat(np.arange(len(self.recipes)), tag_lens)
+        self.tag_values = np.concatenate(self.recipes["tags"].to_numpy()).astype(str)
+        self.all_tags = sorted(set(self.tag_values) - {""})   # 80 recipes have an empty tag
+
     # ------------------------------------------------------------------ helpers
     def pantry_ids(self, pantry_items, assume_staples=True):
         """Canonical ingredient ids the user has (the pantry items expanded to their ingredient groups)."""
@@ -82,7 +89,7 @@ class Recommender:
         return ok
 
     # ------------------------------------------------------------------ stage 1
-    def diet_mask(self, max_calories=None, vegetarian=False, high_protein=False):
+    def diet_mask(self, max_calories=None, vegetarian=False, high_protein=False, tags=None):
         r = self.recipes
         m = np.ones(len(r), dtype=bool)
         if max_calories:
@@ -91,6 +98,10 @@ class Recommender:
             m &= r["vegetarian"].to_numpy()
         if high_protein:
             m &= (r["protein_g"] >= HIGH_PROTEIN_G).to_numpy()
+        if tags:
+            wanted = sorted(set(tags))
+            hits = np.bincount(self.tag_recipe[np.isin(self.tag_values, wanted)], minlength=len(r))
+            m &= hits == len(wanted)
         return m
 
     # ------------------------------------------------------------------ stage 2
@@ -141,8 +152,8 @@ class Recommender:
     # ------------------------------------------------------------------ full pipeline
     def recommend(self, pantry_items, max_calories=None, vegetarian=False, high_protein=False,
                   max_missing=0, use_substitutions=True, assume_staples=True, top_n=10, min_have=1,
-                  max_swaps=MAX_SWAPS, min_swaps=0):
-        diet = self.diet_mask(max_calories, vegetarian, high_protein)
+                  max_swaps=MAX_SWAPS, min_swaps=0, tags=None):
+        diet = self.diet_mask(max_calories, vegetarian, high_protein, tags)
         n_ing, n_have, n_swap, n_missing = self.match_counts(pantry_items, use_substitutions,
                                                              assume_staples, vegetarian)
         ok = (diet & (n_ing > 0) & (n_missing <= max_missing) & (n_have >= min_have)
@@ -165,9 +176,9 @@ class Recommender:
         return top.drop(columns="ingredient_ids").reset_index(drop=True), len(cand)
 
     def cookable(self, pantry_items, max_calories=None, vegetarian=False, high_protein=False,
-                 assume_staples=True, max_swaps=MAX_SWAPS, min_have=1):
+                 assume_staples=True, max_swaps=MAX_SWAPS, min_have=1, tags=None):
         """Boolean masks used by the evaluation: diet ok, cookable with exact matching, cookable with swaps."""
-        diet = self.diet_mask(max_calories, vegetarian, high_protein)
+        diet = self.diet_mask(max_calories, vegetarian, high_protein, tags)
         n_ing, have_e, _, miss_e = self.match_counts(pantry_items, False, assume_staples, vegetarian)
         _, have_s, swap_s, miss_s = self.match_counts(pantry_items, True, assume_staples, vegetarian)
         valid = (n_ing > 0) & (have_e >= min_have)
